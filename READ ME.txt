@@ -1,0 +1,45 @@
+FISH BOT 1.0
+============
+
+بالعربي
+-------
+التثبيت:
+1. فك الضغط في مجلد ثابت (مثل المستندات). لا تشغله من داخل الملف المضغوط.
+2. دبل كلك على Fish Bot.bat وانتظر. أول مرة يحتاج إنترنت وكم دقيقة.
+3. بعدها افتحه من اختصار Fish Bot على سطح المكتب. لا تنقل المجلد بعد التثبيت.
+
+الاستخدام:
+1. وقّف عند البحيرة لين يطلع لك زر E (Lake)، والكاميرا ورا شخصيتك، وShift Lock مطفي.
+2. اضغط F6 للتشغيل أو الإيقاف، وF7 للخروج.
+3. لا تستخدم الماوس والكيبورد وقت ما يرمي أو يصيد.
+
+مشاكل وحلول:
+- الشريط يمشي بالعكس: فعّل "الشريط يمشي بالعكس" من الإعدادات.
+- ترجع لورا مع الوقت: فعّل "يمشي قدام كل فترة" من الإعدادات.
+- ما تبي روبلوكس يطلع قدامك: طفّ "يصيد وأنا في نوافذ ثانية".
+- البوت طلب مساعدة: صيد سمكة وحدة بنفسك، وهو يكمل.
+
+انتبه: الماكرو ممكن يخالف قوانين Roblox أو اللعبة وتتعاقب عليه. الاستخدام على مسؤوليتك.
+البوت ما يطلب كلمة سر ولا يرسل أي معلومات. الصور تنحفظ في جهازك بس، وممكن تطلع فيها أسماء لاعبين.
+
+
+ENGLISH
+-------
+Install:
+1. Extract the zip to a permanent folder (such as Documents). Do not run it from inside the zip.
+2. Double-click Fish Bot.bat and wait. The first time needs internet and a few minutes.
+3. After that, use the Fish Bot shortcut on the desktop. Do not move the folder once installed.
+
+Use:
+1. Stand at the lake until the E prompt (Lake) shows, camera behind you, Shift Lock off.
+2. F6 starts and pauses, F7 quits.
+3. Leave the mouse and keyboard alone while it casts or catches.
+
+Problems:
+- The bar moves the wrong way: turn on "Bar moves the wrong way" in Settings.
+- You drift backwards: turn on "Step forward now and then" in Settings.
+- You don't want Roblox to come to the front: turn off "Fish while I use other windows".
+- The bot asks for help: catch one fish yourself and it carries on.
+
+Warning: macros may break the rules of Roblox or the game, and accounts can be punished. Use at your own risk.
+The bot never asks for a password and sends nothing. Pictures stay on your PC and may show player names.
