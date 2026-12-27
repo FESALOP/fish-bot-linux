@@ -6,6 +6,7 @@ from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -285,6 +286,45 @@ def test_errors():
     print("A short failure does not stop the bot")
 
 
+def test_start_requires_ydotool():
+    bot = fb.Bot({**fb.DEFAULTS, "sound": False})
+    with patch.object(fb, "check_ydotool", side_effect=fb.DesktopError("socket unavailable")):
+        bot.toggle()
+    assert not bot.running and bot.error == "ydotool"
+    print("Fishing stays stopped until ydotoold is reachable")
+
+
+def test_ydotool_errors_are_immediate():
+    class BrokenInput(FakeLake):
+        ticks = 0
+
+        def tick(self):
+            self.ticks += 1
+            if self.ticks == 1:
+                raise fb.DesktopError("ydotool failed: daemon socket unavailable")
+            raise KeyboardInterrupt
+
+    with tempfile.TemporaryDirectory() as folder:
+        here, fb.HERE = fb.HERE, Path(folder)
+        bot = BrokenInput()
+        bot.running = True
+        bot.run()
+        assert bot.ticks == 2 and bot.error == "ydotool"
+        fb.HERE = here
+    print("A ydotool failure is displayed after one failure")
+
+
+def test_lake_template_scale_search():
+    picture = cv2.resize(fb.LAKE, None, fx=1.1, fy=1.1)
+    gray = np.zeros((picture.shape[0] + 30, picture.shape[1] + 30), dtype=np.uint8)
+    gray[10:10 + picture.shape[0], 12:12 + picture.shape[1]] = picture
+    image = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+    score, scale = fb.lake_match(image, 1.1)
+    assert score > .99 and scale == 1.1, (score, scale)
+    assert fb.find_lake(image, 1.1)
+    print("Lake template matching reports its tested scale")
+
+
 def test_settings():
     with tempfile.TemporaryDirectory(suffix="تجربة") as folder:
         here, fb.HERE = fb.HERE, Path(folder)
@@ -313,6 +353,9 @@ if __name__ == "__main__":
     test_switching()
     test_present_while_waiting()
     test_errors()
+    test_start_requires_ydotool()
+    test_ydotool_errors_are_immediate()
+    test_lake_template_scale_search()
     assert abs(FISH - .62) < .05 and abs(TOP - .67) < .03 and BOTTOM > .95, (FISH, TOP, BOTTOM)
     for zoom in (.7, .5, .4, .32):   # down to an 800x450 window
         small = cv2.resize(SHOT, None, fx=zoom, fy=zoom, interpolation=cv2.INTER_AREA)

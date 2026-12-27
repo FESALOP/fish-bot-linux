@@ -2,6 +2,7 @@
 import fcntl
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -19,18 +20,17 @@ class DesktopError(RuntimeError):
 
 
 def _select_backend():
-    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or (
-        os.environ.get("XDG_SESSION_TYPE") == "wayland" and os.environ.get("WAYLAND_DISPLAY")
-    ):
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
         if not shutil.which("hyprctl"):
             raise DesktopError("Hyprland session detected, but hyprctl is missing or not on PATH.")
         return "hyprland"
+    if os.environ.get("XDG_SESSION_TYPE") == "wayland" or os.environ.get("WAYLAND_DISPLAY"):
+        raise DesktopError("Unsupported Wayland session. Fish Bot supports Hyprland or i3/X11.")
     if os.environ.get("DISPLAY"):
-        if not shutil.which("xdotool"):
-            raise DesktopError("X11 session detected, but xdotool is missing or not on PATH.")
+        missing = [command for command in ("xdotool", "xwininfo") if not shutil.which(command)]
+        if missing:
+            raise DesktopError(f"X11 session detected, but {', '.join(missing)} is missing or not on PATH.")
         return "x11"
-    if shutil.which("hyprctl"):
-        return "hyprland"
     raise DesktopError("No supported desktop found. Run Fish Bot inside Hyprland or i3/X11.")
 
 
@@ -38,6 +38,7 @@ BACKEND = _select_backend()
 _cache_lock = threading.Lock()
 _clients_cache = (0.0, [])
 _active_cache = (0.0, None)
+_x11_ancestor_cache = {}
 
 
 def _command(*args, timeout=3):
@@ -169,7 +170,7 @@ def capture_screen(x, y, width, height):
         raise DesktopError("Hyprland screenshot tool grim is missing; install grim and retry.")
     try:
         result = subprocess.run(
-            ["grim", "-g", f"{x},{y} {width}x{height}", "-"],
+            ["grim", "-t", "ppm", "-g", f"{x},{y} {width}x{height}", "-"],
             capture_output=True,
             timeout=3,
             check=False,
@@ -185,6 +186,24 @@ def capture_screen(x, y, width, height):
     if image.shape[:2] != (height, width):
         image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
     return image
+
+
+def check_ydotool():
+    """Raise when ydotool cannot connect to its daemon socket."""
+    if BACKEND == "x11":
+        return
+    path = os.environ.get("YDOTOOL_SOCKET")
+    if not path:
+        runtime = os.environ.get("XDG_RUNTIME_DIR")
+        path = str(Path(runtime) / ".ydotool_socket") if runtime else "/tmp/.ydotool_socket"
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+            client.settimeout(1)
+            client.connect(path)
+    except OSError as error:
+        raise DesktopError(
+            f"ydotoold is unavailable at {path}: {error}. Start ydotoold and check /dev/uinput permissions."
+        ) from error
 
 
 _lock_file = None
@@ -273,7 +292,9 @@ def mouse_event(event, x=0, y=0, data=0):
     elif event == win32con.MOUSEEVENTF_RIGHTUP:
         _command("ydotool", "click", "0x81")
     elif event == win32con.MOUSEEVENTF_WHEEL:
-        return  # ydotool has no supported wheel command; adjust a distant camera by hand
+        steps = int(data / win32con.WHEEL_DELTA)
+        if steps:
+            _command("ydotool", "mousemove", "--wheel", "0", str(steps))
     elif event == win32con.MOUSEEVENTF_MOVE and (x or y):
         _command("ydotool", "mousemove", "-x", str(x), "-y", str(y))
 
@@ -311,7 +332,7 @@ def set_cursor(position):
     if BACKEND == "x11":
         _command("xdotool", "mousemove", "--sync", str(x), str(y))
     else:
-        _command("ydotool", "mousemove", "--absolute", "-x", str(x), "-y", str(y))
+        _command("hyprctl", "dispatch", "movecursor", str(x), str(y))
 
 
 def _get_window_rect(address):
@@ -373,7 +394,32 @@ class _Gui:
         if BACKEND == "x11":
             output = _command("xdotool", "getmouselocation", "--shell")
             values = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
-            return int(values["WINDOW"])
+            window = int(values["WINDOW"])
+            game_windows = {client["address"] for client in _clients()}
+            cached = _x11_ancestor_cache.get(window)
+            if cached and time.monotonic() - cached[0] < 1:
+                resolved = cached[1]
+                return resolved if resolved in game_windows else window
+            current = window
+            for _ in range(32):
+                if current in game_windows:
+                    _x11_ancestor_cache[window] = (time.monotonic(), current)
+                    return current
+                try:
+                    parent_info = _command("xwininfo", "-id", str(current))
+                except DesktopError:
+                    break
+                match = re.search(r"Parent window id:\s+(0x[0-9a-fA-F]+|\d+)", parent_info)
+                root_match = re.search(r"Root window id:\s+(0x[0-9a-fA-F]+|\d+)", parent_info)
+                if not match or not root_match:
+                    break
+                parent = int(match.group(1), 0)
+                root = int(root_match.group(1), 0)
+                if parent == current or parent == root:
+                    break
+                current = parent
+            _x11_ancestor_cache[window] = (time.monotonic(), window)
+            return window
         active = _active()
         if not active:
             return None

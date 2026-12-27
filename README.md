@@ -8,7 +8,7 @@ Macros may violate Roblox or game rules and can put your account at risk. Use it
 
 - Hyprland, or i3/X11
 - On Hyprland: `hyprctl`, `grim`, `ydotool`, and its daemon (`ydotoold`)
-- On i3/X11: `xdotool`
+- On i3/X11: `xdotool` and `xwininfo`
 - Python 3.10+, `tkinter`, and the packages in `requirements.txt`
 
 Install the system packages with your distribution's package manager. For example:
@@ -21,13 +21,46 @@ sudo pacman -S python python-pip tk grim ydotool
 sudo apt install python3 python3-venv python3-tk grim ydotool
 
 # Arch Linux, i3/X11
-sudo pacman -S python python-pip tk xdotool
+sudo pacman -S python python-pip tk xdotool xorg-xwininfo
 
 # Debian/Ubuntu, i3/X11
-sudo apt install python3 python3-venv python3-tk xdotool
+sudo apt install python3 python3-venv python3-tk xdotool x11-utils
 ```
 
-On Hyprland, start `ydotoold` using the service or setup provided by your distribution. The `ydotool` command must be able to connect to it; this may require configuring access to `/dev/uinput`. On i3/X11, Fish Bot uses `xdotool` for window focus and input, and captures the visible screen through MSS.
+On Hyprland, the bot checks for a reachable `ydotoold` socket at startup and before fishing. On distributions without a service, start the daemon in a terminal with:
+
+```sh
+ydotoold
+```
+
+If `ydotoold` cannot open `/dev/uinput`, give your user access to the device. On Arch, one common setup is:
+
+```sh
+sudo modprobe uinput
+echo 'KERNEL=="uinput", GROUP="input", MODE="0660"' | sudo tee /etc/udev/rules.d/99-uinput.rules
+sudo usermod -aG input "$USER"
+sudo udevadm control --reload-rules
+sudo udevadm trigger --name-match=uinput
+```
+
+Log out and back in for the new group membership to take effect. Check that `/dev/uinput` exists and is readable and writable by the daemon's user.
+
+To keep `ydotoold` running as a user service, create `~/.config/systemd/user/ydotoold.service`:
+
+```ini
+[Unit]
+Description=ydotool daemon
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/ydotoold --socket-path=%t/.ydotool_socket
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+Then run `systemctl --user daemon-reload && systemctl --user enable --now ydotoold.service`. Adjust `/usr/bin/ydotoold` if it is installed elsewhere. The socket must be accessible to the same user running Fish Bot; if you set a custom `YDOTOOL_SOCKET`, Fish Bot checks that path too. On i3/X11, Fish Bot uses `xdotool` for window focus and input, and captures the visible screen through MSS.
 
 ## Install and run
 
@@ -61,7 +94,8 @@ Reload your window manager after editing its config. Fish Bot must already be ru
 - If the app says it cannot find Roblox, ensure its window title contains `Roblox` or `Sober`.
 - On Hyprland, if screenshots fail, check `grim` and that Fish Bot was launched inside the Hyprland session.
 - On i3, if screenshots fail, check that `DISPLAY` is set and the X11 session is active.
-- If input does not reach the game on Hyprland, check that `ydotoold` is running and accessible to your user. On i3, make sure `xdotool` is installed.
+- If input is unavailable on Hyprland, start `ydotoold` and check that its socket exists under `$XDG_RUNTIME_DIR` (or `/tmp/.ydotool_socket`) and `/dev/uinput` is accessible. On i3/X11, make sure `xdotool` and `xwininfo` are installed.
+- When the lake prompt is not recognized, the console reports the best template score and scale; use `stuck.png` as a reference to crop the visible lake prompt, convert it to grayscale, and replace `lake.png` with that crop.
 - If the fishing bar is too small to detect, zoom the camera in manually with the mouse wheel.
 - If the UI does not start, install your distribution's Tk package (`tk` or `python3-tk`).
 
