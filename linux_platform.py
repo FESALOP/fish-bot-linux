@@ -93,7 +93,7 @@ def capture_screen(x, y, width, height):
 
     try:
         result = subprocess.run(
-            ["grim", "-g", f"{x},{y} {width}x{height}", "-"],
+            ["grim", "-t", "ppm", "-g", f"{x},{y} {width}x{height}", "-"],
             capture_output=True,
             timeout=3,
             check=False,
@@ -109,6 +109,22 @@ def capture_screen(x, y, width, height):
     if image.shape[:2] != (height, width):
         image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
     return image
+
+
+def check_ydotool():
+    """Raise when ydotool cannot connect to its daemon socket."""
+    path = os.environ.get(
+        "YDOTOOL_SOCKET",
+        str(Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / ".ydotool_socket"),
+    )
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(1)
+            client.connect(path)
+    except OSError as error:
+        raise DesktopError(
+            f"ydotoold is unavailable at {path}: {error}. Start ydotoold and check /dev/uinput permissions."
+        ) from error
 
 
 _lock_file = None
@@ -183,7 +199,9 @@ def mouse_event(event, x=0, y=0, data=0):
     elif event == win32con.MOUSEEVENTF_RIGHTUP:
         _command("ydotool", "click", "0x81")
     elif event == win32con.MOUSEEVENTF_WHEEL:
-        return  # ydotool has no supported wheel command; adjust a distant camera by hand
+        steps = int(data / win32con.WHEEL_DELTA)
+        if steps:
+            _command("ydotool", "mousemove", "--wheel", "0", str(steps))
     elif event == win32con.MOUSEEVENTF_MOVE and (x or y):
         _command("ydotool", "mousemove", "-x", str(x), "-y", str(y))
 
@@ -208,7 +226,7 @@ def _cursor():
 
 def set_cursor(position):
     x, y = position
-    _command("ydotool", "mousemove", "--absolute", "-x", str(x), "-y", str(y))
+    _command("hyprctl", "dispatch", "movecursor", str(x), str(y))
 
 
 def _get_window_rect(address):

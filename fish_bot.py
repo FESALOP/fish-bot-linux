@@ -26,8 +26,10 @@ if IS_WINDOWS:
 else:
     from linux_platform import (
         CommandServer,
+        DesktopError,
         acquire_single_instance,
         capture_screen,
+        check_ydotool,
         find_game,
         focus,
         send_command,
@@ -143,17 +145,24 @@ def load_gray(name):
 
 
 # Captured at 100% UI size; the bot finds the size other PCs use by trying SCALES in turn.
-SCALES = (1, 1.25, 1.5, 0.8, 1.75, 2)
+SCALES = tuple(round(scale, 2) for scale in np.arange(0.5, 2.51, 0.1))
 LAKE = load_gray("lake.png")     # shared by 'Lake / Fish' and 'Lake / Cast'
 OPEN = load_gray("open.png")        # text of the OPEN PRESENT button (never match GIFT: it gives the present away)
 
 
 # ---------- vision (images are BGR) ----------
-def find_lake(img, scale=1):
-    """True when the lake prompt is visible at this UI scale."""
+def lake_match(img, scale=1):
+    """Return the lake template's best score and the scale used for this frame."""
     picture = LAKE if scale == 1 else cv2.resize(LAKE, None, fx=scale, fy=scale)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    return cv2.minMaxLoc(cv2.matchTemplate(gray, picture, cv2.TM_CCOEFF_NORMED))[1] > 0.75
+    if picture.shape[0] > gray.shape[0] or picture.shape[1] > gray.shape[1]:
+        return 0.0, scale
+    return cv2.minMaxLoc(cv2.matchTemplate(gray, picture, cv2.TM_CCOEFF_NORMED))[1], scale
+
+
+def find_lake(img, scale=1):
+    """True when the lake prompt is visible at this UI scale."""
+    return lake_match(img, scale)[0] > 0.75
 
 
 def find_open(img):
@@ -395,6 +404,7 @@ class Bot:
         self.status = "paused"
         self.error = None
         self.state = None            # (fish, bar_top, bar_bottom) while the minigame runs
+        self.lake_scores = []
         self.reset_stats()
         self.run_rounds, self.run_started = 0, 0.0
 
@@ -429,6 +439,8 @@ class Bot:
             self.running = False
             self.say(status)
         else:
+            if not IS_WINDOWS and not self.check_input():
+                return
             self.run_started, self.run_rounds, self.progress, self.recoveries = now, 0, now, 0
             self.cast_ended = -99.0
             self.pulls = self.present_clicks = self.switches = 0
@@ -436,6 +448,16 @@ class Bot:
             self.hooks, self.previous = 0, None   # the window from before a pause is out of date
             self.running = True
             self.say("looking")
+
+    def check_input(self):
+        """Verify that Linux input is available before fishing starts."""
+        try:
+            check_ydotool()
+        except DesktopError:
+            self.error = "ydotool"
+            return False
+        self.error = None
+        return True
 
     def ready(self):
         """Handle hotkeys and find the game. False means: let go of everything."""
@@ -849,7 +871,19 @@ class Bot:
             self.picture_at = None
             self.save_picture(HERE / "presents" / time.strftime("%Y-%m-%d %H-%M-%S.png"))
 
-        lake = find_lake(img, self.scale)
+        lake_score, lake_scale = lake_match(img, self.scale)
+        lake = lake_score > 0.75
+        if not lake and not self.scale_known:
+            self.lake_scores.append((lake_score, lake_scale))
+            if len(self.lake_scores) == len(SCALES):
+                best_score, best_scale = max(self.lake_scores)
+                print(
+                    f"Lake prompt not detected: best match {best_score:.3f} at scale {best_scale:.2f} "
+                    "(threshold 0.75). If the prompt looks different, replace lake.png with a grayscale "
+                    "crop of the visible lake prompt.",
+                    flush=True,
+                )
+                self.lake_scores.clear()
         if self.previous and not lake and (waiting or now > self.next_click + 2.5):
             self.give_back()   # the rod is out, or no minigame came after hooking
         # Also while waiting: the prompt can return, and be used, before the present is in our hands.
@@ -910,7 +944,9 @@ class Bot:
                     self.state = None
                     print(traceback.format_exc(), flush=True)
                     save_error(traceback.format_exc())
-                    if failures >= 20:
+                    if "ydotool" in str(e).casefold():
+                        self.error = "ydotool"
+                    elif failures >= 20:
                         self.error = f"{type(e).__name__}: {e}"
                     time.sleep(1)
         except KeyboardInterrupt:
@@ -938,6 +974,7 @@ if __name__ == "__main__":
         ctypes.windll.winmm.timeBeginPeriod(1)
     bot = Bot()
     if not IS_WINDOWS:
+        bot.check_input()
         commands = CommandServer(bot)
     window = Window(bot, save_settings, VERSION)
     worker = threading.Thread(target=bot.run)
@@ -945,6 +982,8 @@ if __name__ == "__main__":
     try:
         window.loop(worker)
         window.root.mainloop()
+    except KeyboardInterrupt:
+        pass
     finally:
         bot.quit = True
         worker.join()

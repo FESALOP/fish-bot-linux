@@ -25,6 +25,10 @@ TEXTS = {
     "no_game": ("Open Roblox first", "افتح روبلوكس أول"),
     "click_game": ("Click into Roblox", "اضغط على نافذة روبلوكس"),
     "stay": ("Click into Roblox and stay there", "ادخل روبلوكس وخلك فيه"),
+    "input_error": (
+        "Input unavailable. Run `ydotoold`; see README for /dev/uinput permissions and a systemd service.",
+        "الإدخال غير متاح. شغّل `ydotoold`؛ راجع README لصلاحيات /dev/uinput وخدمة systemd.",
+    ),
     "casting": ("Throwing the rod", "يرمي الصنارة"),
     "waiting": ("Waiting for a bite", "ينتظر السمكة"),
     "hooking": ("Bite! Clicking", "عضّت! يضغط"),
@@ -177,7 +181,8 @@ class Window:
 
     def refresh(self):
         bot = self.bot
-        self.status.config(text=bot.error or self.text(bot.status), fg="#ff8f8f" if bot.error else TEXT)
+        message = self.text("input_error") if bot.error == "ydotool" else bot.error or self.text(bot.status)
+        self.status.config(text=message, fg="#ff8f8f" if bot.error else TEXT)
         color = RED if bot.running else GREEN
         self.button.config(text=self.text("pause" if bot.running else "start"), bg=color, activebackground=color)
         seconds, scores = bot.total_seconds(), bot.scores

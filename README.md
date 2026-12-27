@@ -21,7 +21,40 @@ sudo pacman -S python python-pip tk grim ydotool
 sudo apt install python3 python3-venv python3-tk grim ydotool
 ```
 
-Start `ydotoold` using the service or setup provided by your distribution. The `ydotool` command must be able to connect to it; this may require configuring access to `/dev/uinput`.
+The bot checks for a reachable `ydotoold` socket at startup and again before starting fishing. On distributions without a service, start the daemon in a terminal with:
+
+```sh
+ydotoold
+```
+
+If it cannot open `/dev/uinput`, give your user access to the device. On Arch, one common setup is:
+
+```sh
+sudo modprobe uinput
+echo 'KERNEL=="uinput", GROUP="input", MODE="0660"' | sudo tee /etc/udev/rules.d/99-uinput.rules
+sudo usermod -aG input "$USER"
+sudo udevadm control --reload-rules
+sudo udevadm trigger --name-match=uinput
+```
+
+Log out and back in for the new group membership to take effect. Check that `/dev/uinput` exists and is readable and writable by the daemon's user.
+
+To keep `ydotoold` running as a user service, create `~/.config/systemd/user/ydotoold.service`:
+
+```ini
+[Unit]
+Description=ydotool daemon
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/ydotoold --socket-path=%t/.ydotool_socket
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+Then run `systemctl --user daemon-reload && systemctl --user enable --now ydotoold.service`. Adjust `/usr/bin/ydotoold` if it is installed elsewhere. The socket must be accessible to the same user running Fish Bot; if you set a custom `YDOTOOL_SOCKET`, Fish Bot checks that path too.
 
 ## Install and run
 
@@ -47,7 +80,7 @@ Reload Hyprland after editing the config. The app must already be running for th
 
 - If the app says it cannot find Roblox, ensure its window title or class contains `Roblox` or `Sober`.
 - If screenshots fail, check that `grim` is installed and Hyprland is running.
-- If input does not reach the game, check that `ydotoold` is running and accessible to your user.
+- If input is unavailable, start `ydotoold` and check that its socket exists under `$XDG_RUNTIME_DIR` and `/dev/uinput` is accessible. When the lake prompt is not recognized, the console reports the best template score and scale; use `stuck.png` as a reference to crop the visible lake prompt, convert it to grayscale, and replace `lake.png` with that crop.
 - If the fishing bar is too small to detect, zoom the camera in manually with the mouse wheel.
 - If the UI does not start, install your distribution's Tk package (`tk` or `python3-tk`).
 
