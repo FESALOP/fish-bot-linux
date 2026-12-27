@@ -226,7 +226,7 @@ def test_switching():
 
     fb.focus = focus
     try:
-        bot = fb.Bot({**fb.DEFAULTS, "sound": False})
+        bot = fb.Bot({**fb.DEFAULTS, "background": True, "return_window": True, "sound": False})
         bot.game = 1
         for _ in range(30):
             if not bot.locate():

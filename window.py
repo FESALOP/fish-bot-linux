@@ -1,8 +1,16 @@
 """The control window: live view, statistics and settings, in English and Arabic."""
 import tkinter as tk
+import sys
 
-import win32con
-import win32gui
+if sys.platform == "win32":
+    import win32con
+    import win32gui
+    FONT = "Segoe UI"
+    FONT_BOLD = "Segoe UI Semibold"
+else:
+    from linux_platform import win32con, win32gui
+    FONT = "DejaVu Sans"
+    FONT_BOLD = "DejaVu Sans"
 
 BG, PANEL, FIELD, TEXT, MUTED = "#14202b", "#1e2f3d", "#2a4052", "#f2f6f8", "#a9bcc8"
 GREEN, RED, CYAN = "#2f8f63", "#c53d3d", "#7eeaf3"
@@ -60,6 +68,11 @@ TEXTS = {
     "key_toggle": ("Start / pause key", "زر التشغيل والإيقاف"),
     "key_quit": ("Quit key", "زر الخروج"),
 }
+if sys.platform != "win32":
+    TEXTS["keys"] = (
+        "Use Start/Pause or bind {key_toggle}/{key_quit} in Hyprland",
+        "ابدأ أو أوقف من هنا، أو اربط {key_toggle}/{key_quit} في Hyprland",
+    )
 
 SECTIONS = (
     ("head_window", ("background", "return_window", "on_top")),
@@ -68,6 +81,8 @@ SECTIONS = (
     ("head_stop", ("stop_rounds", "stop_minutes")),
     ("head_control", ("hold_e", "invert", "key_toggle", "key_quit")),
 )
+if sys.platform != "win32":
+    SECTIONS = SECTIONS[1:]
 RANGES = {"walk_every": (1, 100, 1), "walk_ms": (50, 1000, 50), "stop_rounds": (0, 9999, 10),
           "stop_minutes": (0, 1440, 10), "hold_e": (0.5, 8.0, 0.5)}
 
@@ -81,11 +96,11 @@ class Window:
         root.resizable(False, False)
         root.geometry("+20+120")
         root.protocol("WM_DELETE_WINDOW", self.close)
-        root.option_add("*Font", ("Segoe UI", 11))
+        root.option_add("*Font", (FONT, 11))
         self.page = None
         self.show(self.main_page)
         root.update()
-        bot.window = win32gui.GetAncestor(root.winfo_id(), win32con.GA_ROOT)   # so it can look past us
+        bot.window = win32gui.GetAncestor(root.winfo_id(), win32con.GA_ROOT) if sys.platform == "win32" else None
 
     # ----- helpers -----
     def text(self, name):
@@ -114,7 +129,7 @@ class Window:
     # ----- main page -----
     def main_page(self):
         page = self.page
-        self.status = tk.Label(page, bg=BG, fg=TEXT, font=("Segoe UI Semibold", 14), anchor=self.edge,
+        self.status = tk.Label(page, bg=BG, fg=TEXT, font=(FONT_BOLD, 14), anchor=self.edge,
                                justify=self.start, wraplength=330, height=2)
         self.status.pack(fill="x", pady=(0, 8))
         body = tk.Frame(page, bg=BG)
@@ -124,14 +139,14 @@ class Window:
         side = tk.Frame(body, bg=BG, padx=16)
         side.pack(side=self.start, fill="both", expand=True)
         self.button = tk.Button(side, command=self.toggle, fg="white", activeforeground="white", relief="flat",
-                                font=("Segoe UI Semibold", 13), width=20, pady=6)
+                                font=(FONT_BOLD, 13), width=20, pady=6)
         self.button.pack(fill="x", pady=(0, 10))
         self.numbers = {}
         for name in ("rounds", "per_hour", "presents", "time", "last", "average"):
             row = tk.Frame(side, bg=BG)
             row.pack(fill="x", pady=2)
             tk.Label(row, text=self.text(name), bg=BG, fg=MUTED).pack(side=self.start)
-            self.numbers[name] = tk.Label(row, bg=BG, fg=TEXT, font=("Segoe UI Semibold", 11))
+            self.numbers[name] = tk.Label(row, bg=BG, fg=TEXT, font=(FONT_BOLD, 11))
             self.numbers[name].pack(side=self.end)
 
         foot = tk.Frame(page, bg=BG)
@@ -188,7 +203,7 @@ class Window:
     # ----- settings page -----
     def settings_page(self):
         for head, names in SECTIONS:
-            tk.Label(self.page, text=self.text(head), bg=BG, fg=CYAN, font=("Segoe UI Semibold", 11),
+            tk.Label(self.page, text=self.text(head), bg=BG, fg=CYAN, font=(FONT_BOLD, 11),
                      anchor=self.edge).pack(fill="x", pady=(8, 2))
             for name in names:
                 self.setting_row(name)

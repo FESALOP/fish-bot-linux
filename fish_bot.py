@@ -2,29 +2,56 @@
 import csv
 import ctypes
 import json
+import locale
 import math
+import os
 import sys
 import threading
 import time
 import traceback
-import winsound
 from collections import deque
+from contextlib import nullcontext
 from pathlib import Path
 
 HERE = Path(__file__).parent
-VERSION = "1.1"
+VERSION = "1.2"
+IS_WINDOWS = sys.platform == "win32"
+
+if IS_WINDOWS:
+    import winsound
+    import win32api
+    import win32con
+    import win32event
+    import win32gui
+else:
+    from linux_platform import (
+        CommandServer,
+        acquire_single_instance,
+        capture_screen,
+        find_game,
+        focus,
+        send_command,
+        win32api,
+        win32con,
+        win32event,
+        win32gui,
+    )
 
 
 def crashed(kind, error, trace):
     """There is no console, so tell the user and leave something to send with a bug report."""
     details = "".join(traceback.format_exception(kind, error, trace))
     save_error(details)
-    ctypes.windll.user32.MessageBoxW(None, f"Fish Bot could not start. Details are in error.log.\n\n{error}", "Fish Bot", 0x10)
+    if IS_WINDOWS:
+        ctypes.windll.user32.MessageBoxW(None, f"Fish Bot could not start. Details are in error.log.\n\n{error}", "Fish Bot", 0x10)
+    else:
+        print(f"Fish Bot could not start. Details are in error.log.\n{error}", file=sys.stderr)
 
 
 def save_error(details):
     try:
-        (HERE / "error.log").write_text(f"Fish Bot {VERSION}, Python {sys.version}, {sys.getwindowsversion()}\n{details}", "utf-8")
+        system = sys.getwindowsversion() if IS_WINDOWS else os.uname().sysname
+        (HERE / "error.log").write_text(f"Fish Bot {VERSION}, Python {sys.version}, {system}\n{details}", "utf-8")
     except OSError:
         pass   # the window still shows the error
 
@@ -35,10 +62,6 @@ if __name__ == "__main__":
 import cv2
 import mss
 import numpy as np
-import win32api
-import win32con
-import win32event
-import win32gui
 
 from window import KEYS, RANGES, Window
 
@@ -67,9 +90,12 @@ MAX_HOOKS = 5         # clicks on the same '!' without a bar appearing, before i
 MAX_SWITCHES = 8      # times the game may be brought forward without catching anything (a fish needs 2 or 3)
 
 DEFAULTS = {
-    "language": "ar" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 1 else "en",
-    "background": True,      # keep fishing while the user is in other windows
-    "return_window": True,   # after each action go back to the window the user was in
+    "language": (
+        "ar" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 1
+        else "en"
+    ) if IS_WINDOWS else ("ar" if (locale.getlocale()[0] or "").startswith("ar") else "en"),
+    "background": IS_WINDOWS,      # Linux/Wayland cannot capture a covered game window
+    "return_window": IS_WINDOWS,   # Linux leaves the game in front while fishing
     "walk": False,           # undo the slow drift backwards
     "walk_every": 5,         # casts between steps
     "walk_ms": 150,          # length of a step
@@ -78,7 +104,7 @@ DEFAULTS = {
     "sound": True,
     "stop_rounds": 0,        # 0 = never
     "stop_minutes": 0,
-    "on_top": True,
+    "on_top": IS_WINDOWS,
     "invert": False,         # True when holding the mouse makes the bar sink
     "hold_e": 1.0,           # grows by HOLD_E_STEP each time the rod is not thrown
     "key_toggle": "F6",
@@ -93,6 +119,8 @@ def load_settings():
         settings.update({k: v for k, v in saved.items() if k in DEFAULTS and type(v) is type(DEFAULTS[k])})
     except (OSError, ValueError, AttributeError):
         pass   # first start, or a damaged file: use the defaults
+    if not IS_WINDOWS:
+        settings.update(background=False, return_window=False, on_top=False)
     for name, (low, high, _) in RANGES.items():
         if not low <= settings[name] <= high:
             settings[name] = DEFAULTS[name]
@@ -263,69 +291,78 @@ class Controller:
         return self.hold
 
 
-# ---------- Windows ----------
-KEYEVENTF_SCANCODE = 8
+# ---------- platform controls ----------
+if IS_WINDOWS:
+    KEYEVENTF_SCANCODE = 8
 
+    def mouse(down):
+        if win32api.GetSystemMetrics(win32con.SM_SWAPBUTTON):   # Windows swaps buttons for left-handed setups
+            event = win32con.MOUSEEVENTF_RIGHTDOWN if down else win32con.MOUSEEVENTF_RIGHTUP
+        else:
+            event = win32con.MOUSEEVENTF_LEFTDOWN if down else win32con.MOUSEEVENTF_LEFTUP
+        win32api.mouse_event(event, 0, 0)
 
-def mouse(down):
-    if win32api.GetSystemMetrics(win32con.SM_SWAPBUTTON):   # left-handed setup: Windows swaps what we send
-        event = win32con.MOUSEEVENTF_RIGHTDOWN if down else win32con.MOUSEEVENTF_RIGHTUP
-    else:
-        event = win32con.MOUSEEVENTF_LEFTDOWN if down else win32con.MOUSEEVENTF_LEFTUP
-    win32api.mouse_event(event, 0, 0)
+    def key(letter, down):
+        """By key position: on a French keyboard W is where Z is printed."""
+        scan = {"E": 0x12, "W": 0x11}[letter]
+        win32api.keybd_event(0, scan, KEYEVENTF_SCANCODE | (0 if down else win32con.KEYEVENTF_KEYUP), 0)
 
+    def pressed(name):
+        """Is F1..F12 held down?"""
+        return bool(win32api.GetAsyncKeyState(win32con.VK_F1 + int(name[1:]) - 1) & 0x8000)
 
-def key(letter, down):
-    """By place on the keyboard, which is what games use: on a French one W is where Z is printed."""
-    scan = {"E": 0x12, "W": 0x11}[letter]
-    win32api.keybd_event(0, scan, KEYEVENTF_SCANCODE | (0 if down else win32con.KEYEVENTF_KEYUP), 0)
+    def find_game():
+        return win32gui.FindWindow("WINDOWSCLIENT", "Roblox") or win32gui.FindWindow(None, "Roblox")
 
+    def focus(hwnd):
+        """Bring a window to the front. True when it worked."""
+        for _ in range(3):
+            win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, 0, 0)
+            try:
+                win32gui.SetForegroundWindow(hwnd)
+            except win32gui.error:
+                pass
+            end = time.perf_counter() + 0.2
+            while time.perf_counter() < end:
+                if win32gui.GetForegroundWindow() == hwnd:
+                    return True
+                time.sleep(0.005)
+        return False
 
-def pressed(name):
-    """Is F1..F12 held down?"""
-    return bool(win32api.GetAsyncKeyState(win32con.VK_F1 + int(name[1:]) - 1) & 0x8000)
-
-
-def find_game():
-    return win32gui.FindWindow("WINDOWSCLIENT", "Roblox") or win32gui.FindWindow(None, "Roblox")
-
-
-def focus(hwnd):
-    """Bring a window to the front. True when it worked."""
-    for _ in range(3):
-        win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, 0, 0)   # Windows only lets the program with the latest input change windows
+    def capture_hidden(hwnd, w, h):
+        """Picture of a window's inside, even when other windows cover it."""
+        dc = win32gui.GetDC(hwnd)
+        memory = bitmap = None
         try:
-            win32gui.SetForegroundWindow(hwnd)
-        except win32gui.error:
-            pass
-        end = time.perf_counter() + 0.2
-        while time.perf_counter() < end:
-            if win32gui.GetForegroundWindow() == hwnd:
-                return True
-            time.sleep(0.005)
-    return False
+            memory = win32gui.CreateCompatibleDC(dc)
+            bitmap = win32gui.CreateCompatibleBitmap(dc, w, h)
+            old = win32gui.SelectObject(memory, bitmap)
+            ctypes.windll.user32.PrintWindow(hwnd, memory, 3)
+            win32gui.SelectObject(memory, old)
+            picture = np.zeros((h, w, 4), np.uint8)
+            ctypes.windll.gdi32.GetBitmapBits(
+                ctypes.c_void_p(int(bitmap)), picture.nbytes, ctypes.c_void_p(picture.ctypes.data)
+            )
+            return picture[..., :3].copy()
+        finally:
+            if memory:
+                win32gui.DeleteDC(memory)
+            if bitmap:
+                win32gui.DeleteObject(bitmap)
+            win32gui.ReleaseDC(hwnd, dc)
+else:
+    def mouse(down):
+        event = win32con.MOUSEEVENTF_LEFTDOWN if down else win32con.MOUSEEVENTF_LEFTUP
+        win32api.mouse_event(event, 0, 0)
 
+    def key(letter, down):
+        """Use Linux evdev codes through ydotool."""
+        scan = {"E": 0x12, "W": 0x11}[letter]
+        win32api.keybd_event(0, scan, 0 if down else win32con.KEYEVENTF_KEYUP, 0)
 
-def capture_hidden(hwnd, w, h):
-    """Picture of a window's inside, even when other windows cover it."""
-    dc = win32gui.GetDC(hwnd)
-    memory = bitmap = None
-    try:
-        memory = win32gui.CreateCompatibleDC(dc)
-        bitmap = win32gui.CreateCompatibleBitmap(dc, w, h)
-        old = win32gui.SelectObject(memory, bitmap)
-        ctypes.windll.user32.PrintWindow(hwnd, memory, 3)   # client area, rendered content
-        win32gui.SelectObject(memory, old)
-        # Not win32ui, which needs a Visual C++ file many PCs do not have.
-        picture = np.zeros((h, w, 4), np.uint8)
-        ctypes.windll.gdi32.GetBitmapBits(ctypes.c_void_p(int(bitmap)), picture.nbytes, ctypes.c_void_p(picture.ctypes.data))
-        return picture[..., :3].copy()
-    finally:
-        if memory:
-            win32gui.DeleteDC(memory)
-        if bitmap:
-            win32gui.DeleteObject(bitmap)
-        win32gui.ReleaseDC(hwnd, dc)
+    def pressed(name):
+        # Wayland does not allow global key state polling; Hyprland binds use the CLI socket.
+        return False
 
 
 class Bot:
@@ -377,10 +414,13 @@ class Bot:
 
     def beep(self):
         if self.settings["sound"]:
-            try:
-                winsound.PlaySound("SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC)
-            except RuntimeError:
-                pass   # no sound device
+            if IS_WINDOWS:
+                try:
+                    winsound.PlaySound("SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC)
+                except RuntimeError:
+                    pass   # no sound device
+            else:
+                print("\a", end="", flush=True)
 
     def toggle(self, status="paused"):
         now = time.perf_counter()
@@ -509,6 +549,8 @@ class Bot:
     # ----- eyes -----
     def grab(self, x, y, w, h):
         """Capture an area given in window pixels."""
+        if not IS_WINDOWS:
+            return capture_screen(self.rect[0] + x, self.rect[1] + y, w, h)
         focused = self.focused()
         if focused:
             self.last_frame = None
@@ -854,7 +896,7 @@ class Bot:
         try:
             while not self.quit:
                 try:
-                    with mss.MSS() as self.screen:
+                    with (mss.MSS() if IS_WINDOWS else nullcontext()) as self.screen:
                         while True:
                             if self.ready():
                                 self.tick()
@@ -878,13 +920,25 @@ class Bot:
 
 
 if __name__ == "__main__":
-    only_one = win32event.CreateMutex(None, False, "FishBotRunning")
-    if win32api.GetLastError() == 183:   # already open: two bots would fight over the mouse
-        ctypes.windll.user32.MessageBoxW(None, "Fish Bot is already open.\nالبوت مفتوح من قبل.", "Fish Bot", 0x40)
-        raise SystemExit
-    ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
-    ctypes.windll.winmm.timeBeginPeriod(1)
+    if not IS_WINDOWS:
+        if len(sys.argv) > 1 and sys.argv[1] in ("--toggle", "--quit"):
+            if not send_command(sys.argv[1][2:]):
+                print("Fish Bot is not running.", file=sys.stderr)
+                raise SystemExit(1)
+            raise SystemExit(0)
+        if not acquire_single_instance():
+            print("Fish Bot is already open.", file=sys.stderr)
+            raise SystemExit(1)
+    else:
+        only_one = win32event.CreateMutex(None, False, "FishBotRunning")
+        if win32api.GetLastError() == 183:   # already open: two bots would fight over the mouse
+            ctypes.windll.user32.MessageBoxW(None, "Fish Bot is already open.\nالبوت مفتوح من قبل.", "Fish Bot", 0x40)
+            raise SystemExit
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        ctypes.windll.winmm.timeBeginPeriod(1)
     bot = Bot()
+    if not IS_WINDOWS:
+        commands = CommandServer(bot)
     window = Window(bot, save_settings, VERSION)
     worker = threading.Thread(target=bot.run)
     worker.start()
