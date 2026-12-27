@@ -1,4 +1,4 @@
-FISH BOT 1.0
+FISH BOT 1.1
 ============
 
 بالعربي
@@ -17,6 +17,9 @@ FISH BOT 1.0
 - الشريط يمشي بالعكس: فعّل "الشريط يمشي بالعكس" من الإعدادات.
 - ترجع لورا مع الوقت: فعّل "يمشي قدام كل فترة" من الإعدادات.
 - ما تبي روبلوكس يطلع قدامك: طفّ "يصيد وأنا في نوافذ ثانية".
+- يرمي بس ما يضغط على علامة !: قرّب الكاميرا بعجلة الماوس.
+- كتب لك "ادخل روبلوكس وخلك فيه": جهازك ما يخليه يصيد ورا النوافذ، فخلك داخل اللعبة.
+- التحديث: اقفل البوت وفك الملف الجديد فوق المجلد القديم. إعداداتك تبقى.
 - البوت طلب مساعدة: صيد سمكة وحدة بنفسك، وهو يكمل.
 
 انتبه: الماكرو ممكن يخالف قوانين Roblox أو اللعبة وتتعاقب عليه. الاستخدام على مسؤوليتك.
@@ -39,6 +42,9 @@ Problems:
 - The bar moves the wrong way: turn on "Bar moves the wrong way" in Settings.
 - You drift backwards: turn on "Step forward now and then" in Settings.
 - You don't want Roblox to come to the front: turn off "Fish while I use other windows".
+- It throws but does not click the red "!": bring the camera closer with the mouse wheel.
+- It says "Click into Roblox and stay there": your PC does not let it fish behind other windows.
+- Updating: close the bot and extract the new zip over the old folder. Your settings stay.
 - The bot asks for help: catch one fish yourself and it carries on.
 
 Warning: macros may break the rules of Roblox or the game, and accounts can be punished. Use at your own risk.

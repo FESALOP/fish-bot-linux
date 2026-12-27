@@ -33,13 +33,17 @@ exit /b 0
 
 :failed
 echo.
-echo Install failed. Check your internet and run this file again.
+echo Install failed. Check your internet and run this file again. On Windows N, first add the Media Feature Pack.
 pause
 exit /b 1
 
 :find_python
 set "PY="
-for %%P in (python.exe "%LocalAppData%\Programs\Python\Python313\python.exe") do if not defined PY (
-    %%P -c "import sys, tkinter; sys.exit(sys.version_info < (3, 10))" >nul 2>&1 && set "PY=%%~P"
-)
+call :try_python python.exe
+for /d %%D in ("%LocalAppData%\Programs\Python\Python3*" "%ProgramFiles%\Python3*") do call :try_python "%%~D\python.exe"
+exit /b 0
+
+:try_python
+if defined PY exit /b 0
+%1 -c "import sys, tkinter; sys.exit(sys.version_info < (3, 10))" >nul 2>&1 && set "PY=%~1"
 exit /b 0

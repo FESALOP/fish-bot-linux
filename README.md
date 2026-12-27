@@ -30,13 +30,19 @@ A black window opens and installs what the bot needs. This usually takes a minut
 
 If the black window says it couldn't install Python, get it yourself from [python.org](https://www.python.org/downloads/), then double-click `Fish Bot.bat` again.
 
+## Updating
+
+Close the bot, download the new zip, and extract it into the same folder as before, replacing the old files. Your settings stay as they are. Open the bot from the same shortcut. The number at the top of its window tells you which version you have.
+
 ## Your first fish
 
-Join the game and walk to the lake. Stand close enough to the water that the little box with the letter E and the word Lake shows up. Put the camera behind your character, looking at the water, and make sure Shift Lock is off. The bot finds your own fishing bar by where it sits on the screen, so the camera matters.
+Join the game and walk to the lake. Stand close enough to the water that the little box with the letter E and the word Lake shows up. Put the camera behind your character, looking at the water, and make sure Shift Lock is off. The bot finds your own fishing bar by where it sits on the screen, so the camera matters. If your camera is very far away, the bot zooms in a little after the first bite, because the bar is too small to play from there.
 
 Now press F6, or click Start in the bot's window. It throws the rod and you can let go of everything. Keep your hands off the mouse and keyboard while it's throwing or catching, otherwise you'll be fighting it.
 
 Press F6 again to pause and F7 to close it.
+
+The bot's window shows up normally in screenshots, clips and streams. Keep it to the side of the game if you can. The bot can still fish with its window on top of the bar, but it reacts more slowly then.
 
 If it catches a present with an Open Present button, it's built to open it and go back to fishing. It never presses the Gift button next to it, since that would give your present away.
 
@@ -47,6 +53,8 @@ You can go and do something else, and Roblox can sit behind your other windows o
 There's one catch. Roblox only listens to the mouse and keyboard when it's in front, so the bot has to bring it forward for a few seconds every time it throws or catches. After that it puts you back where you were. If you happen to be typing at that moment, some of your letters will go into the game.
 
 If that annoys you, open Settings and turn off "Fish while I use other windows". The bot will then only work while Roblox is in front.
+
+On some PCs Windows doesn't let the bot see or control Roblox well from behind other windows. If it keeps failing, it stops switching and asks you to click into Roblox and stay there. It carries on as soon as you do.
 
 ## Settings worth knowing about
 
@@ -72,13 +80,15 @@ Only download it from this page. Anyone is allowed to change the code, which als
 
 ## When it doesn't work
 
-If the bot does nothing, check that the E box with the word Lake is on your screen and that the camera is behind you. Color filters, HDR and shaders can also change the colors it looks for, so try turning those off.
+If the bot does nothing, check that the E box with the word Lake is on your screen and that the camera is behind you. If it throws the rod but ignores the red mark, scroll your mouse wheel to bring the camera closer. Color filters, HDR and shaders can also change the colors it looks for, so try turning those off.
+
+If nothing reaches the game at all, make sure Roblox isn't running as administrator. Windows doesn't let a normal program press keys in one that is.
 
 If it says it needs help, catch one fish yourself and it should carry on.
 
 If the window never opens, delete the folder called `.venv` inside the bot's folder and double-click `Fish Bot.bat` again. That installs everything fresh.
 
-If you're still stuck, open an issue here and say what the bot's window said when it stopped. If there's a file called `error.log` in the folder, paste what's inside, but remove your Windows user name from it first.
+If you're still stuck, open an issue here and say what the bot's window said when it stopped. If there's a file called `error.log` in the folder, paste what's inside. A picture or a short clip of the problem helps the most. Before you paste the file, remove your Windows user name from it.
 
 ## Removing it
 
@@ -86,7 +96,7 @@ Close the bot, then delete its folder and the desktop shortcut. If the bot insta
 
 ## Changing the code
 
-Go ahead, that's why it's here. `fish_bot.py` does the seeing and the fishing, and `window.py` is the window with the settings and all the text. After you change something, run `python test_fish_bot.py`. It plays simulated fish and checks that the main parts still work, without needing the game open.
+Go ahead, that's why it's here. `fish_bot.py` does the seeing and the fishing, and `window.py` is the window with the settings and all the text. After you change something, run `Fish Bot.bat` once in your copy of this project so everything is installed, and then `.venv\Scripts\python.exe test_fish_bot.py`. It plays simulated fish and checks that the main parts still work, without needing the game open.
 
 The bot has mostly been tried on one PC with a 2560x1440 screen, both full screen and in a small window. If it struggles on yours, a screenshot in an issue helps a lot.
 

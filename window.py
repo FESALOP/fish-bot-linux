@@ -1,5 +1,4 @@
 """The control window: live view, statistics and settings, in English and Arabic."""
-import ctypes
 import tkinter as tk
 
 import win32con
@@ -17,6 +16,7 @@ TEXTS = {
     "looking": ("Looking for the lake", "يدوّر البحيرة"),
     "no_game": ("Open Roblox first", "افتح روبلوكس أول"),
     "click_game": ("Click into Roblox", "اضغط على نافذة روبلوكس"),
+    "stay": ("Click into Roblox and stay there", "ادخل روبلوكس وخلك فيه"),
     "casting": ("Throwing the rod", "يرمي الصنارة"),
     "waiting": ("Waiting for a bite", "ينتظر السمكة"),
     "hooking": ("Bite! Clicking", "عضّت! يضغط"),
@@ -85,9 +85,7 @@ class Window:
         self.page = None
         self.show(self.main_page)
         root.update()
-        # Hide the window from screen capture, so it cannot block the bot's view of the game.
-        handle = win32gui.GetAncestor(root.winfo_id(), win32con.GA_ROOT)
-        ctypes.windll.user32.SetWindowDisplayAffinity(handle, 0x11)
+        bot.window = win32gui.GetAncestor(root.winfo_id(), win32con.GA_ROOT)   # so it can look past us
 
     # ----- helpers -----
     def text(self, name):

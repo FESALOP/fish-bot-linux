@@ -5,6 +5,7 @@ import time
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -60,6 +61,7 @@ def simulate(speed, accel, size, latency, tint, seed):
 class FakeLake(fb.Bot):
     """A prompt whose text fades while E is held, as Roblox does, and a rod that needs a 0.7s hold."""
     size = 2560, 1440
+    deaf = 0   # how many presses of E the game will miss
 
     def __init__(self, **settings):
         super().__init__({**fb.DEFAULTS, "sound": False, "save_presents": False, **settings})
@@ -79,10 +81,15 @@ class FakeLake(fb.Bot):
 
     def set_e(self, down):
         now = time.perf_counter()
-        if down and self.pressed is None:
-            self.pressed = now
-        elif not down and self.pressed is not None:
-            if now - self.pressed >= .7:
+        if down and self.pressed is None and not self.e_down:
+            self.e_down = True
+            if self.deaf:
+                self.deaf -= 1
+            else:
+                self.pressed = now
+        elif not down:
+            self.e_down = False
+            if self.pressed is not None and now - self.pressed >= .7:
                 self.events.append("cast")
             self.pressed = None
 
@@ -122,6 +129,9 @@ def test_flow():
     bot = FakeLake(hold_e=.8, walk=True, walk_every=5)
     bot.casts_since_walk = 5
     assert bot.until(2) == ["walk", "cast"], bot.events
+    bot = FakeLake(hold_e=.8)   # the game misses the first two presses, as after coming to the front
+    bot.deaf = 2
+    assert bot.until(1) == ["cast"] and bot.settings["hold_e"] == .8 and not bot.deaf and not bot.short_casts
     print("Casting, presents, small window and walking work")
 
 
@@ -131,7 +141,7 @@ class Crowd(FakeLake):
 
     def __init__(self):
         super().__init__()
-        self.cast_ended = self.progress = time.perf_counter()   # waiting for a bite
+        self.cast_ended = self.progress = self.camera_since = time.perf_counter()   # waiting for a bite
 
     def grab(self, x, y, w, h):
         img = np.full((1440, 2560, 3), 170, np.uint8)
@@ -145,6 +155,7 @@ class Crowd(FakeLake):
 
     def click(self):
         self.events.append("click")
+        return True
 
     def play(self, box):
         self.events.append(("play", box[0] + box[2] // 2 - 1280, box[1] + box[3] // 2 - 720))
@@ -174,10 +185,77 @@ def test_other_players():
     assert abs(left + 177) < 5, left
     shifted = Crowd()   # camera that shows us left of the middle, as in the first screenshots
     assert shifted.look(alerts=((-134, -124, 1),)) == []
-    shifted.cast_ended -= 30
+    shifted.camera_since -= 30
+    shifted.cast_ended = time.perf_counter()   # throwing again must not put this off
     assert shifted.look(alerts=((-134, -124, 1),)) == ["click"]
     assert shifted.look(bars=((-222, 34, 1),))[0][0] == "play"
+    for height in (-98, -135, -230):   # looking from above, from low down, and an odd angle
+        assert Crowd().look(alerts=((0, height, 1),)) == ["click"], height
     print("Other players are ignored")
+
+
+def test_far_camera():
+    """Measured in the game: from far away the '!' was 12 to 20 px wide, and the bar too small to play."""
+    notches, api = [], fb.win32api
+    fb.win32api = SimpleNamespace(mouse_event=lambda *_: notches.append(1))
+    try:
+        for scale, closer in ((.15, True), (.25, True), (.575, False)):
+            notches.clear()
+            bot = Crowd()
+            bot.cursor_on_game = lambda: True
+            assert bot.look(alerts=((0, round(-124 * scale), scale),)) == ["click"], scale
+            assert (.46 < scale * fb.ZOOM_STEP ** len(notches) < .9) if closer else not notches, (scale, len(notches))
+    finally:
+        fb.win32api = api
+    print("A far camera is brought closer")
+
+
+def test_switching():
+    """Failing again and again must not keep taking the user's window away."""
+    front, taken = [2], []
+    saved = fb.win32gui, fb.win32api, fb.focus
+    fb.win32gui = SimpleNamespace(error=OSError, GetForegroundWindow=lambda: front[0], IsWindow=lambda _: True,
+                                  IsIconic=lambda _: False, GetClientRect=lambda _: (0, 0, 2560, 1440),
+                                  ClientToScreen=lambda _, point: point)
+    fb.win32api = SimpleNamespace(GetCursorPos=lambda: (0, 0), SetCursorPos=lambda _: None)
+
+    def focus(window):
+        front[0] = window
+        taken.append(window)
+        return True
+
+    fb.focus = focus
+    try:
+        bot = fb.Bot({**fb.DEFAULTS, "sound": False})
+        bot.game = 1
+        for _ in range(30):
+            if not bot.locate():
+                assert bot.front()
+                bot.give_back()
+        assert taken.count(1) == fb.MAX_SWITCHES and front == [2] and bot.locate() == "stay"
+        front[0] = 1   # the user clicks into the game: carry on
+        assert bot.locate() is None and not bot.stay and bot.switches == 0
+    finally:
+        fb.win32gui, fb.win32api, fb.focus = saved
+    crowd = Crowd()   # something red that looks like our '!' but never becomes a bar
+    crowd.alerts = ((0, -124, 1),)
+    for _ in range(20):
+        crowd.next_click = min(crowd.next_click, time.perf_counter() + .5) - .5
+        crowd.ready()
+        crowd.tick()
+        if crowd.next_click > time.perf_counter() + 5:
+            break
+    assert crowd.events == ["click"] * fb.MAX_HOOKS, crowd.events
+    blink = FakeLake()   # a bar that is only readable for a moment must not count as a fish
+    blink.switches, blink.running = 5, True
+    blink.aim = blink.cursor_on_game = lambda: True
+    blink.set_mouse = lambda down: None
+    shots = iter([SHOT] * 3)
+    blink.grab = lambda x, y, w, h: next(shots, np.zeros_like(SHOT))[y:y + h, x:x + w]
+    blink.ready()
+    blink.play((X, Y, W, H))
+    assert blink.switches == 5 and blink.rounds == 0, (blink.switches, blink.rounds)
+    print("Windows are not switched forever")
 
 
 def test_present_while_waiting():
@@ -215,6 +293,9 @@ def test_settings():
         assert fb.load_settings() == {**fb.DEFAULTS, "walk": True}
         (fb.HERE / "settings.json").write_text("[broken")
         assert fb.load_settings() == fb.DEFAULTS
+        for bad in ('{"walk_ms": 600000}', '{"hold_e": NaN}', '{"key_quit": "F6"}', '{"key_quit": "abc"}'):
+            (fb.HERE / "settings.json").write_text(bad)
+            assert fb.load_settings() == fb.DEFAULTS, bad
         fb.HERE = here
     print("Settings survive a damaged file")
 
@@ -228,6 +309,8 @@ if __name__ == "__main__":
     test_settings()
     test_flow()
     test_other_players()
+    test_far_camera()
+    test_switching()
     test_present_while_waiting()
     test_errors()
     assert abs(FISH - .62) < .05 and abs(TOP - .67) < .03 and BOTTOM > .95, (FISH, TOP, BOTTOM)
@@ -244,7 +327,7 @@ if __name__ == "__main__":
     levels = (("easy", .3, .32, (1, 1, 1), .9), ("hard", .7, .25, (.3, .8, 1.9), .7),
               ("very hard", 1.1, .2, (.9, .3, 1.8), .6))
     cases = [(level, accel, latency) for level in levels for accel in (2.5, 5) for latency in (.03, .07)]
-    with ProcessPoolExecutor(4) as pool:
+    with ProcessPoolExecutor(6) as pool:
         for case, score in zip(cases, pool.map(average, cases)):
             print(f"{case[0][0]:9} accel={case[1]} latency={case[2]} on fish {score:.0%}")
             assert score >= case[0][4], "controller too weak"
