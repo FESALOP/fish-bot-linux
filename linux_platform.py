@@ -1,7 +1,8 @@
-"""Hyprland/Wayland desktop helpers used by the Linux build."""
+"""Linux desktop helpers for Hyprland/Wayland and i3/X11."""
 import fcntl
 import json
 import os
+import shutil
 import socket
 import subprocess
 import threading
@@ -9,11 +10,31 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import mss
+import numpy as np
+
 
 class DesktopError(RuntimeError):
     pass
 
 
+def _select_backend():
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") or (
+        os.environ.get("XDG_SESSION_TYPE") == "wayland" and os.environ.get("WAYLAND_DISPLAY")
+    ):
+        if not shutil.which("hyprctl"):
+            raise DesktopError("Hyprland session detected, but hyprctl is missing or not on PATH.")
+        return "hyprland"
+    if os.environ.get("DISPLAY"):
+        if not shutil.which("xdotool"):
+            raise DesktopError("X11 session detected, but xdotool is missing or not on PATH.")
+        return "x11"
+    if shutil.which("hyprctl"):
+        return "hyprland"
+    raise DesktopError("No supported desktop found. Run Fish Bot inside Hyprland or i3/X11.")
+
+
+BACKEND = _select_backend()
 _cache_lock = threading.Lock()
 _clients_cache = (0.0, [])
 _active_cache = (0.0, None)
@@ -36,6 +57,11 @@ def _clients():
         now, clients = _clients_cache
         if time.monotonic() - now < 0.08:
             return clients
+    if BACKEND == "x11":
+        clients = _x11_clients()
+        with _cache_lock:
+            _clients_cache = (time.monotonic(), clients)
+        return clients
     try:
         clients = json.loads(_command("hyprctl", "-j", "clients"))
     except (json.JSONDecodeError, DesktopError) as error:
@@ -45,12 +71,49 @@ def _clients():
     return clients
 
 
+def _x11_clients():
+    try:
+        output = _command("xdotool", "search", "--onlyvisible", "--name", ".*[Rr]oblox.*|.*[Ss]ober.*")
+    except DesktopError as error:
+        if "exit status 1" in str(error):
+            return []
+        raise
+    clients = []
+    for window_id in output.splitlines():
+        try:
+            title = _command("xdotool", "getwindowname", window_id)
+            geometry = _command("xdotool", "getwindowgeometry", "--shell", window_id)
+            values = dict(
+                line.split("=", 1) for line in geometry.splitlines() if "=" in line
+            )
+            x, y = int(values["X"]), int(values["Y"])
+            width, height = int(values["WIDTH"]), int(values["HEIGHT"])
+        except (DesktopError, KeyError, ValueError):
+            continue
+        clients.append({
+            "address": int(window_id),
+            "title": title,
+            "class": title,
+            "at": [x, y],
+            "size": [width, height],
+        })
+    return clients
+
+
 def _active():
     global _active_cache
     with _cache_lock:
         now, address = _active_cache
         if time.monotonic() - now < 0.04:
             return address
+    if BACKEND == "x11":
+        try:
+            address = int(_command("xdotool", "getwindowfocus"))
+        except (DesktopError, ValueError):
+            address = None
+        with _cache_lock:
+            _active_cache = (time.monotonic(), address)
+        return address
     try:
         active = json.loads(_command("hyprctl", "-j", "activewindow"))
         address = active.get("address")
@@ -78,7 +141,10 @@ def focus(address):
     if not address:
         return False
     try:
-        _command("hyprctl", "dispatch", "focuswindow", f"address:{address}")
+        if BACKEND == "x11":
+            _command("xdotool", "windowactivate", "--sync", str(address))
+        else:
+            _command("hyprctl", "dispatch", "focuswindow", f"address:{address}")
     except DesktopError:
         return False
     with _cache_lock:
@@ -87,10 +153,20 @@ def focus(address):
 
 
 def capture_screen(x, y, width, height):
-    """Capture a visible screen region with the Wayland screencopy protocol."""
+    """Capture a visible screen region."""
     import cv2
-    import numpy as np
 
+    if BACKEND == "x11":
+        try:
+            with mss.MSS() as screen:
+                image = np.asarray(screen.grab({
+                    "left": x, "top": y, "width": width, "height": height
+                }))
+        except Exception as error:
+            raise DesktopError(f"X11 screen capture failed: {error}") from error
+        return image[..., :3].copy()
+    if not shutil.which("grim"):
+        raise DesktopError("Hyprland screenshot tool grim is missing; install grim and retry.")
     try:
         result = subprocess.run(
             ["grim", "-g", f"{x},{y} {width}x{height}", "-"],
@@ -174,6 +250,20 @@ def send_command(command):
 
 
 def mouse_event(event, x=0, y=0, data=0):
+    if BACKEND == "x11":
+        if event == win32con.MOUSEEVENTF_LEFTDOWN:
+            _command("xdotool", "mousedown", "1")
+        elif event == win32con.MOUSEEVENTF_LEFTUP:
+            _command("xdotool", "mouseup", "1")
+        elif event == win32con.MOUSEEVENTF_RIGHTDOWN:
+            _command("xdotool", "mousedown", "3")
+        elif event == win32con.MOUSEEVENTF_RIGHTUP:
+            _command("xdotool", "mouseup", "3")
+        elif event == win32con.MOUSEEVENTF_WHEEL:
+            _command("xdotool", "click", "4" if data > 0 else "5")
+        elif event == win32con.MOUSEEVENTF_MOVE and (x or y):
+            _command("xdotool", "mousemove_relative", "--", str(x), str(y))
+        return
     if event == win32con.MOUSEEVENTF_LEFTDOWN:
         _command("ydotool", "click", "0x40")
     elif event == win32con.MOUSEEVENTF_LEFTUP:
@@ -189,6 +279,12 @@ def mouse_event(event, x=0, y=0, data=0):
 
 
 def keybd_event(vk, scan, flags, extra):
+    if BACKEND == "x11":
+        key = {0x12: "e", 0x11: "w"}.get(scan)
+        if key is None:
+            raise DesktopError(f"Unsupported key scan code: {scan}")
+        _command("xdotool", "keydown" if not flags & win32con.KEYEVENTF_KEYUP else "keyup", key)
+        return
     code = {0x12: 18, 0x11: 17}.get(scan)
     if code is None:
         raise DesktopError(f"Unsupported key scan code: {scan}")
@@ -197,6 +293,10 @@ def keybd_event(vk, scan, flags, extra):
 
 
 def _cursor():
+    if BACKEND == "x11":
+        output = _command("xdotool", "getmouselocation", "--shell")
+        values = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+        return int(values["X"]), int(values["Y"])
     output = _command("hyprctl", "cursorpos")
     try:
         point = json.loads(output)
@@ -208,7 +308,10 @@ def _cursor():
 
 def set_cursor(position):
     x, y = position
-    _command("ydotool", "mousemove", "--absolute", "-x", str(x), "-y", str(y))
+    if BACKEND == "x11":
+        _command("xdotool", "mousemove", "--sync", str(x), str(y))
+    else:
+        _command("ydotool", "mousemove", "--absolute", "-x", str(x), "-y", str(y))
 
 
 def _get_window_rect(address):
@@ -267,6 +370,10 @@ class _Gui:
 
     @staticmethod
     def WindowFromPoint(point):
+        if BACKEND == "x11":
+            output = _command("xdotool", "getmouselocation", "--shell")
+            values = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+            return int(values["WINDOW"])
         active = _active()
         if not active:
             return None
