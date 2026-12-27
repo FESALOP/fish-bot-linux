@@ -14,7 +14,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 HERE = Path(__file__).parent
-VERSION = "1.2"
+VERSION = "1.1"
 IS_WINDOWS = sys.platform == "win32"
 
 if IS_WINDOWS:

@@ -1,6 +1,6 @@
 # Fish Bot for Linux and Hyprland
 
-This is the Linux/Hyprland companion version of Fish Bot. It keeps the original Windows project separate and unchanged. It reads the visible game window and sends ordinary keyboard and mouse input; it does not read or modify game files or memory.
+This Linux/Hyprland companion is based on the user's known-good Windows Fish Bot 1.1 source. It keeps the original Windows project separate and unchanged. It reads the visible game window and sends ordinary keyboard and mouse input; it does not read or modify game files or memory.
 
 Macros may violate Roblox or game rules and can put your account at risk. Use it only if you accept that risk.
 
