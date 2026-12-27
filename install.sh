@@ -35,7 +35,7 @@ PY
     fi
 elif [ -n "${DISPLAY:-}" ]; then
     missing=""
-    for command in xdotool xwininfo; do
+    for command in xdotool xwininfo xprop; do
         if ! command -v "$command" >/dev/null 2>&1; then
             missing="${missing:+$missing }$command"
         fi

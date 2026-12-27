@@ -1,6 +1,6 @@
 # Fish Bot for Linux (Hyprland and i3)
 
-This Linux/Hyprland companion is based on the user's known-good Windows Fish Bot 1.1 source. It keeps the original Windows project separate and unchanged. It reads the visible game window and sends ordinary keyboard and mouse input; it does not read or modify game files or memory.
+This Linux/Hyprland companion is based on the user's known-good Windows Fish Bot 1.1 source. It keeps the original Windows project separate and unchanged. On i3/X11 it detects Roblox/Sober from the window title or X11 `WM_CLASS`, so a translated/customized title does not prevent detection. It reads the visible game window and sends ordinary keyboard and mouse input; it does not read or modify game files or memory.
 
 Macros may violate Roblox or game rules and can put your account at risk. Use it only if you accept that risk.
 
@@ -8,7 +8,7 @@ Macros may violate Roblox or game rules and can put your account at risk. Use it
 
 - Hyprland, or i3/X11
 - On Hyprland: `hyprctl`, `grim`, `ydotool`, and its daemon (`ydotoold`)
-- On i3/X11: `xdotool` and `xwininfo`
+- On i3/X11: `xdotool`, `xwininfo`, and `xprop`
 - Python 3.10+, `tkinter`, and the packages in `requirements.txt`
 
 Install the system packages with your distribution's package manager. For example:
@@ -21,7 +21,7 @@ sudo pacman -S python python-pip tk grim ydotool
 sudo apt install python3 python3-venv python3-tk grim ydotool
 
 # Arch Linux, i3/X11
-sudo pacman -S python python-pip tk xdotool xorg-xwininfo
+sudo pacman -S python python-pip tk xdotool xorg-xwininfo xorg-xprop
 
 # Debian/Ubuntu, i3/X11
 sudo apt install python3 python3-venv python3-tk xdotool x11-utils
@@ -94,7 +94,7 @@ Reload your window manager after editing its config. Fish Bot must already be ru
 - If the app says it cannot find Roblox, ensure its window title contains `Roblox` or `Sober`.
 - On Hyprland, if screenshots fail, check `grim` and that Fish Bot was launched inside the Hyprland session.
 - On i3, if screenshots fail, check that `DISPLAY` is set and the X11 session is active.
-- If input is unavailable on Hyprland, start `ydotoold` and check that its socket exists under `$XDG_RUNTIME_DIR` (or `/tmp/.ydotool_socket`) and `/dev/uinput` is accessible. On i3/X11, make sure `xdotool` and `xwininfo` are installed.
+- If input is unavailable on Hyprland, start `ydotoold` and check that its socket exists under `$XDG_RUNTIME_DIR` (or `/tmp/.ydotool_socket`) and `/dev/uinput` is accessible. On i3/X11, make sure `xdotool`, `xwininfo`, and `xprop` are installed.
 - When the lake prompt is not recognized, the console reports the best template score and scale; use `stuck.png` as a reference to crop the visible lake prompt, convert it to grayscale, and replace `lake.png` with that crop.
 - If the fishing bar is too small to detect, zoom the camera in manually with the mouse wheel.
 - If the UI does not start, install your distribution's Tk package (`tk` or `python3-tk`).

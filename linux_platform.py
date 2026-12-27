@@ -27,7 +27,7 @@ def _select_backend():
     if os.environ.get("XDG_SESSION_TYPE") == "wayland" or os.environ.get("WAYLAND_DISPLAY"):
         raise DesktopError("Unsupported Wayland session. Fish Bot supports Hyprland or i3/X11.")
     if os.environ.get("DISPLAY"):
-        missing = [command for command in ("xdotool", "xwininfo") if not shutil.which(command)]
+        missing = [command for command in ("xdotool", "xwininfo", "xprop") if not shutil.which(command)]
         if missing:
             raise DesktopError(f"X11 session detected, but {', '.join(missing)} is missing or not on PATH.")
         return "x11"
@@ -73,16 +73,27 @@ def _clients():
 
 
 def _x11_clients():
-    try:
-        output = _command("xdotool", "search", "--onlyvisible", "--name", ".*[Rr]oblox.*|.*[Ss]ober.*")
-    except DesktopError as error:
-        if "exit status 1" in str(error):
-            return []
-        raise
+    # WM_CLASS is stable when the visible title is customized or localized.
+    app_pattern = ".*([Rr][Oo][Bb][Ll][Oo][Xx]|[Ss][Oo][Bb][Ee][Rr]).*"
+    window_ids = set()
+    for property_name in ("name", "class", "classname"):
+        try:
+            output = _command(
+                "xdotool", "search", "--onlyvisible", f"--{property_name}", app_pattern
+            )
+        except DesktopError as error:
+            if "exit status 1" in str(error):
+                continue
+            raise
+        window_ids.update(output.splitlines())
+
     clients = []
-    for window_id in output.splitlines():
+    for window_id in sorted(window_ids):
         try:
             title = _command("xdotool", "getwindowname", window_id)
+            class_hint = _command("xprop", "-id", window_id, "WM_CLASS")
+            class_names = re.search(r'=\s*"([^"]*)",\s*"([^"]*)"', class_hint)
+            window_class = " ".join(class_names.groups()) if class_names else ""
             geometry = _command("xdotool", "getwindowgeometry", "--shell", window_id)
             values = dict(
                 line.split("=", 1) for line in geometry.splitlines() if "=" in line
@@ -94,7 +105,8 @@ def _x11_clients():
         clients.append({
             "address": int(window_id),
             "title": title,
-            "class": title,
+            "class": window_class,
+            "app_match": True,
             "at": [x, y],
             "size": [width, height],
         })
@@ -132,7 +144,7 @@ def _window(address):
 def find_game():
     for client in _clients():
         label = f"{client.get('class', '')} {client.get('title', '')}".casefold()
-        if "roblox" in label or "sober" in label:
+        if client.get("app_match") or "roblox" in label or "sober" in label:
             return client.get("address")
     return None
 

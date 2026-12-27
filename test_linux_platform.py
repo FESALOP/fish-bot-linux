@@ -59,8 +59,14 @@ class LinuxPlatformTests(unittest.TestCase):
 
     def test_i3_x11_finds_sober_window(self):
         outputs = {
-            ("xdotool", "search", "--onlyvisible", "--name", ".*[Rr]oblox.*|.*[Ss]ober.*"): "42",
-            ("xdotool", "getwindowname", "42"): "Sober - Roblox",
+            ("xdotool", "search", "--onlyvisible", "--name",
+             ".*([Rr][Oo][Bb][Ll][Oo][Xx]|[Ss][Oo][Bb][Ee][Rr]).*"): "",
+            ("xdotool", "search", "--onlyvisible", "--class",
+             ".*([Rr][Oo][Bb][Ll][Oo][Xx]|[Ss][Oo][Bb][Ee][Rr]).*"): "42",
+            ("xdotool", "search", "--onlyvisible", "--classname",
+             ".*([Rr][Oo][Bb][Ll][Oo][Xx]|[Ss][Oo][Bb][Ee][Rr]).*"): "",
+            ("xdotool", "getwindowname", "42"): "Jogo",
+            ("xprop", "-id", "42", "WM_CLASS"): 'WM_CLASS(STRING) = "org.vinegarhq.Sober", "Vinegar"',
             ("xdotool", "getwindowgeometry", "--shell", "42"): "X=10\nY=20\nWIDTH=800\nHEIGHT=600",
         }
         with patch.object(lp, "BACKEND", "x11"), patch.object(
@@ -68,6 +74,27 @@ class LinuxPlatformTests(unittest.TestCase):
         ):
             self.assertEqual(lp.find_game(), 42)
             self.assertEqual(lp._get_window_rect(42), (10, 20, 810, 620))
+            client = lp._window(42)
+            self.assertEqual(client["title"], "Jogo")
+            self.assertEqual(client["class"], "org.vinegarhq.Sober Vinegar")
+            self.assertTrue(client["app_match"])
+
+    def test_i3_x11_detects_roblox_through_wm_class_instance(self):
+        outputs = {
+            ("xdotool", "search", "--onlyvisible", "--name",
+             ".*([Rr][Oo][Bb][Ll][Oo][Xx]|[Ss][Oo][Bb][Ee][Rr]).*"): "",
+            ("xdotool", "search", "--onlyvisible", "--class",
+             ".*([Rr][Oo][Bb][Ll][Oo][Xx]|[Ss][Oo][Bb][Ee][Rr]).*"): "",
+            ("xdotool", "search", "--onlyvisible", "--classname",
+             ".*([Rr][Oo][Bb][Ll][Oo][Xx]|[Ss][Oo][Bb][Ee][Rr]).*"): "77",
+            ("xdotool", "getwindowname", "77"): "Jogo",
+            ("xprop", "-id", "77", "WM_CLASS"): 'WM_CLASS(STRING) = "RobloxPlayer", "Application"',
+            ("xdotool", "getwindowgeometry", "--shell", "77"): "X=4\nY=8\nWIDTH=800\nHEIGHT=600",
+        }
+        with patch.object(lp, "BACKEND", "x11"), patch.object(
+            lp, "_command", side_effect=lambda *args, **_: outputs[args]
+        ):
+            self.assertEqual(lp.find_game(), 77)
 
     def test_i3_x11_input_uses_xdotool(self):
         with patch.object(lp, "BACKEND", "x11"), patch.object(lp, "_command") as command:
